@@ -1,6 +1,12 @@
 require "../../spec_helper"
 require "json"
 
+private def symbolizer(exports : Hash(UInt32, String)) : Awsm::Debug::Symbolizer
+  mod = Awsm::AST::Module.new
+  exports.each { |index, name| mod.exports << Awsm::AST::Export.new(name, Awsm::Types::ExternalKind::Function, index) }
+  Awsm::Debug::Symbolizer.new(mod)
+end
+
 describe Awsm::Debug::Profiler do
   it "records call counts, min/max/avg/total durations, and gas" do
     profiler = Awsm::Debug::Profiler.new
@@ -36,7 +42,7 @@ describe Awsm::Debug::Profiler do
   end
 
   it "sorts reports by all SortBy criteria and resolves names via Symbolizer" do
-    sym = Awsm::Debug::Symbolizer.new(export_names: {
+    sym = symbolizer({
       0_u32 => "fast_many",
       1_u32 => "slow_once",
       2_u32 => "gas_heavy",
@@ -56,7 +62,7 @@ describe Awsm::Debug::Profiler do
   end
 
   it "formats a human-readable report table and resets cleanly" do
-    sym = Awsm::Debug::Symbolizer.new(export_names: {0_u32 => "compute"})
+    sym = symbolizer({0_u32 => "compute"})
     profiler = Awsm::Debug::Profiler.new
     profiler.format_report(sym).should eq("No profiling data recorded.")
 
@@ -72,7 +78,7 @@ describe Awsm::Debug::Profiler do
   end
 
   it "exports valid Speedscope JSON" do
-    sym = Awsm::Debug::Symbolizer.new(export_names: {0_u32 => "main", 1_u32 => "work"})
+    sym = symbolizer({0_u32 => "main", 1_u32 => "work"})
     profiler = Awsm::Debug::Profiler.new
     profiler.record(0_u32, 2.milliseconds)
     profiler.record(1_u32, 3.milliseconds)

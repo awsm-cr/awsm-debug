@@ -11,27 +11,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
-    name: Test
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Install Crystal
-        uses: crystal-lang/install-crystal@v1
-        with:
-          crystal: latest
-
-      - name: Install dependencies
-        run: shards install
-
-      - name: Run tests
-        run: crystal spec
-
   format:
-    name: Format Check
+    name: Format check
     runs-on: ubuntu-latest
 
     steps:
@@ -46,8 +27,8 @@ jobs:
       - name: Check formatting
         run: crystal tool format --check
 
-  multi-threading:
-    name: Multi-threading Test
+  test:
+    name: Specs
     runs-on: ubuntu-latest
 
     steps:
@@ -62,5 +43,44 @@ jobs:
       - name: Install dependencies
         run: shards install
 
-      - name: Run tests with multi-threading
+      - name: Run specs
+        run: crystal spec
+
+      - name: Run specs with multi-threading
         run: crystal spec -Dmt
+
+  conformance:
+    name: Reference tools
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install Crystal
+        uses: crystal-lang/install-crystal@v1
+        with:
+          crystal: latest
+
+      - name: Install dependencies
+        run: shards install
+
+      - name: Install compilers and reference tools
+        run: |
+          rustup target add wasm32-wasip1
+          curl -sSfL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/llvm.asc > /dev/null
+          echo "deb https://apt.llvm.org/noble/ llvm-toolchain-noble-23 main" | sudo tee /etc/apt/sources.list.d/llvm.list
+          sudo apt-get update
+          sudo apt-get install -y clang-23 lld-23 llvm-23
+          mkdir tools
+          curl -sSfL https://github.com/bytecodealliance/wasm-tools/releases/download/v1.264.0/wasm-tools-1.264.0-x86_64-linux.tar.gz | tar xz -C tools --strip-components 1
+          echo "$PWD/tools" >> "$GITHUB_PATH"
+          echo /usr/lib/llvm-23/bin >> "$GITHUB_PATH"
+
+      - name: Build
+        run: |
+          sh conformance/build.sh programs
+          crystal build --release conformance/locate.cr -o locate
+
+      - name: Compare
+        run: python3 conformance/compare.py ./locate programs/*.wasm

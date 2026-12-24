@@ -12,7 +12,7 @@ module Awsm::Debug
   # Parser and encoder for the WebAssembly `name` custom section.
   #
   # Implements the WebAssembly core and extended `name` section specification
-  # covering subsections 0 through 9:
+  # covering subsections 0 through 11:
   # - `0`: Module name (`#module_name`)
   # - `1`: Function names (`#function_names`)
   # - `2`: Local variable names (`#local_names`)
@@ -23,6 +23,8 @@ module Awsm::Debug
   # - `7`: Global names (`#global_names`)
   # - `8`: Element segment names (`#elem_names`)
   # - `9`: Data segment names (`#data_names`)
+  # - `10`: Field names (`#field_names`)
+  # - `11`: Tag names (`#tag_names`)
   #
   # Unknown subsection IDs encountered during parsing are skipped gracefully.
   #
@@ -64,6 +66,12 @@ module Awsm::Debug
     # Mapping from data segment index to data name from subsection `9`.
     getter data_names : Hash(UInt32, String)
 
+    # Field names (subsection 10), by type index and field index.
+    getter field_names : Hash(UInt32, Hash(UInt32, String))
+
+    # Tag names (subsection 11), by tag index.
+    getter tag_names : Hash(UInt32, String)
+
     # Creates a new `NameSection` with optional initial name tables.
     #
     # - *module_name*: Optional module name (subsection 0).
@@ -92,6 +100,8 @@ module Awsm::Debug
       @global_names : Hash(UInt32, String) = {} of UInt32 => String,
       @elem_names : Hash(UInt32, String) = {} of UInt32 => String,
       @data_names : Hash(UInt32, String) = {} of UInt32 => String,
+      @field_names : Hash(UInt32, Hash(UInt32, String)) = {} of UInt32 => Hash(UInt32, String),
+      @tag_names : Hash(UInt32, String) = {} of UInt32 => String,
     )
     end
 
@@ -148,6 +158,10 @@ module Awsm::Debug
           parse_name_map(sub_reader, section.elem_names)
         when 9_u8
           parse_name_map(sub_reader, section.data_names)
+        when 10_u8
+          parse_indirect_name_map(sub_reader, section.field_names)
+        when 11_u8
+          parse_name_map(sub_reader, section.tag_names)
         else
           # Skip unknown subsection IDs per the WebAssembly spec.
         end
@@ -179,7 +193,7 @@ module Awsm::Debug
 
     # Encodes this `NameSection` into its WebAssembly binary payload.
     #
-    # Subsections are emitted in ascending ID order (`0..9`), omitting empty
+    # Subsections are emitted in ascending ID order (`0..11`), omitting empty
     # subsections. Indices within name maps are sorted in ascending order for
     # spec compliance and deterministic output.
     #
@@ -207,6 +221,8 @@ module Awsm::Debug
       write_name_map_subsection(writer, 7_u8, @global_names)
       write_name_map_subsection(writer, 8_u8, @elem_names)
       write_name_map_subsection(writer, 9_u8, @data_names)
+      write_indirect_name_map_subsection(writer, 10_u8, @field_names)
+      write_name_map_subsection(writer, 11_u8, @tag_names)
 
       io.to_slice.dup
     end
@@ -244,7 +260,9 @@ module Awsm::Debug
         @memory_names == other.memory_names &&
         @global_names == other.global_names &&
         @elem_names == other.elem_names &&
-        @data_names == other.data_names
+        @data_names == other.data_names &&
+        @field_names == other.field_names &&
+        @tag_names == other.tag_names
     end
 
     private def self.parse_name_map(reader : Awsm::Binary::Reader, target : Hash(UInt32, String)) : Nil

@@ -9,9 +9,9 @@ Pure-Crystal WebAssembly debugging, symbolization, DWARF inspection, and profili
 
 ## Features
 
-- **`Awsm::Debug::NameSection`**: Full WebAssembly `name` custom section parser & encoder supporting subsections 0–9 (module, function, local, label, type, table, memory, global, element, and data names) with lossless binary round-tripping.
-- **`Awsm::Debug::DwarfInfo`**: Extracts DWARF custom sections (`.debug_info`, `.debug_line`, `.debug_str`, `.debug_abbrev`, `.debug_ranges`, `sourceMappingURL`) from `Awsm::AST::Module`, decodes DWARF v2–v5 `.debug_line` line-number programs into a binary-searchable `SourceLocation` table, and resolves `.debug_str` null-terminated strings.
-- **`Awsm::Debug::Symbolizer` & `StackFrame`**: Resolves `(func_index, code_offset)` pairs into human-readable `StackFrame`s combining `NameSection`, module exports fallback, and `DwarfInfo` source locations, with formatted backtrace generation.
+- **`Awsm::Debug::Symbolizer`**: Turns positions in a module into function names and source locations, including those of inlined functions, and formats backtraces.
+- **`Awsm::Debug::DwarfInfo`**: Finds source locations by DWARF debug information, versions 2 to 5. Work and memory are bounded, and damaged information is ignored. Information in separate files (split DWARF, source maps) is not supported. Function names stay mangled, as in the module.
+- **`Awsm::Debug::NameSection`**: Parses and writes the `name` custom section, with all subsections from 0 to 11.
 - **`Awsm::Debug::Profiler` & `FunctionStats`**: Thread-safe (`Sync::RWLock` + lock-free `Atomic` counters, zero `Mutex`), per-function call/duration/gas profiler with sortable reports, formatted ASCII tables, and Speedscope JSON export.
 
 ## Installation
@@ -45,32 +45,17 @@ puts parsed.module_name        # => "calculator"
 puts parsed.function_names[0]  # => "add"
 ```
 
-### Inspecting DWARF Debug Information
+### Backtraces
 
 ```crystal
 require "awsm-debug"
 
-dwarf = Awsm::Debug::DwarfInfo.from_module(mod)
-if dwarf.has_dwarf?
-  if loc = dwarf.lookup(0x42_u64)
-    puts "#{loc.file}:#{loc.line}:#{loc.column}"
-  end
-end
-```
+symbolizer = Awsm::Debug::Symbolizer.new(wasm)
 
-### Symbolizing Stack Frames & Backtraces
-
-```crystal
-require "awsm-debug"
-
-symbolizer = Awsm::Debug::Symbolizer.from_module(mod)
-backtrace = symbolizer.format_backtrace([
-  {0_u32, 0x42_u64},
-  {1_u32, nil},
-])
-puts backtrace
-# =>   at add (src/calc.rs:12:5)
-# =>   at sub
+# Function indices, and offsets of instructions from the start of the module.
+puts symbolizer.backtrace([{0_u32, 0x4d_u64}, {1_u32, 0x1cf_u64}])
+# at math::divide(int, int) (/src/shapes.cc:9:63)
+# at run (/src/shapes.cc:21:29)
 ```
 
 ### Profiling Functions
@@ -97,6 +82,14 @@ crystal spec
 crystal spec -Dmt
 crystal tool format --check
 crystal docs
+```
+
+`conformance/compare.py` compares source locations all over real programs with those of `wasm-tools addr2line` and `llvm-symbolizer` (23 or newer):
+
+```bash
+sh conformance/build.sh programs
+crystal build --release conformance/locate.cr -o locate
+python3 conformance/compare.py ./locate programs/*.wasm
 ```
 
 ## License

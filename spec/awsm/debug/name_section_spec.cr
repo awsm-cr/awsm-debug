@@ -1,7 +1,7 @@
 require "../../spec_helper"
 
 describe Awsm::Debug::NameSection do
-  it "round-trips all subsections (0 through 9)" do
+  it "round-trips all subsections" do
     names = Awsm::Debug::NameSection.new(module_name: "calculator")
     names.function_names[0_u32] = "add"
     names.function_names[2_u32] = "mul"
@@ -17,6 +17,8 @@ describe Awsm::Debug::NameSection do
     names.global_names[0_u32] = "stack_ptr"
     names.elem_names[0_u32] = "callbacks"
     names.data_names[0_u32] = "rodata"
+    names.field_names[2_u32] = {1_u32 => "next"}
+    names.tag_names[0_u32] = "error"
 
     bytes = names.to_bytes
     parsed = Awsm::Debug::NameSection.parse(bytes)
@@ -32,6 +34,8 @@ describe Awsm::Debug::NameSection do
     parsed.global_names[0_u32].should eq("stack_ptr")
     parsed.elem_names[0_u32].should eq("callbacks")
     parsed.data_names[0_u32].should eq("rodata")
+    parsed.field_names[2_u32].should eq({1_u32 => "next"})
+    parsed.tag_names[0_u32].should eq("error")
   end
 
   it "round-trips through Awsm::AST::CustomSection and Awsm::AST::Module" do

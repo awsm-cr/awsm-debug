@@ -1,89 +1,63 @@
 require "../../spec_helper"
 
+private def fixture(name : String) : Bytes
+  File.read(File.join(__DIR__, "../../data", name)).to_slice
+end
+
+private def export(name : String, index : UInt32, kind : Awsm::Types::ExternalKind = :function) : Awsm::AST::Export
+  Awsm::AST::Export.new(name, kind, index)
+end
+
 describe Awsm::Debug::Symbolizer do
-  it "formats StackFrame with full location, line-only, name-only, and anonymous" do
-    f1 = Awsm::Debug::StackFrame.new(0_u32, "my_func", "src/main.rs", 42_u32, 5_u32)
-    f1.to_s.should eq("  at my_func (src/main.rs:42:5)")
-
-    f2 = Awsm::Debug::StackFrame.new(1_u32, "helper", "src/lib.rs", 10_u32, 0_u32)
-    f2.to_s.should eq("  at helper (src/lib.rs:10)")
-
-    f3 = Awsm::Debug::StackFrame.new(2_u32, "exported_fn")
-    f3.to_s.should eq("  at exported_fn")
-
-    f4 = Awsm::Debug::StackFrame.new(3_u32)
-    f4.to_s.should eq("  at func[3]")
-  end
-
-  it "prefers NameSection over exports, falls back to exports, then func[N]" do
+  it "prefers the name section, then exports, then numbers" do
     mod = Awsm::AST::Module.new
-    mod.exports << Awsm::AST::Export.new("export_zero", Awsm::Types::ExternalKind::Function, 0_u32)
-    mod.exports << Awsm::AST::Export.new("export_one", Awsm::Types::ExternalKind::Function, 1_u32)
-    mod.exports << Awsm::AST::Export.new("memory", Awsm::Types::ExternalKind::Memory, 0_u32)
-
+    mod.exports << export("export_zero", 0) << export("export_one", 1) << export("again", 1) << export("memory", 2, :memory)
     names = Awsm::Debug::NameSection.new
     names.function_names[0_u32] = "debug_zero"
     mod.custom_sections << names.to_custom_section
 
-    sym = Awsm::Debug::Symbolizer.from_module(mod)
-    sym.function_name(0_u32).should eq("debug_zero")
-    sym.function_name(1_u32).should eq("export_one")
-    sym.function_name(2_u32).should be_nil
-
-    bt = sym.format_backtrace([
-      {0_u32, nil},
-      {1_u32, nil},
-      {2_u32, nil},
-    ])
-    bt.should eq("  at debug_zero\n  at export_one\n  at func[2]")
+    symbolizer = Awsm::Debug::Symbolizer.new(mod)
+    symbolizer.function_name(0).should eq("debug_zero")
+    symbolizer.function_name(1).should eq("export_one")
+    symbolizer.function_name(2).should be_nil
+    symbolizer.backtrace([{0_u32, nil}, {1_u32, 0x1f_u64}, {2_u32, nil}]).should eq(<<-TEXT)
+      at debug_zero
+      at export_one (0x1f)
+      at func[2]
+      TEXT
   end
 
-  it "attaches DWARF source locations when code_offset is provided" do
-    prog = IO::Memory.new
-    # DW_LNE_set_address 0x20
-    prog.write_byte(0_u8)
-    prog.write_byte(5_u8)
-    prog.write_byte(2_u8)
-    IO::ByteFormat::LittleEndian.encode(0x20_u32, prog)
-    # line = 1 + 41 = 42, col = 5
-    prog.write_byte(3_u8)
-    Awsm::LEB128.write_i32(prog, 41)
-    prog.write_byte(5_u8)
-    Awsm::LEB128.write_u32(prog, 5_u32)
-    prog.write_byte(1_u8) # copy
-
-    # Build minimal DWARF v4 .debug_line
-    header = IO::Memory.new
-    header.write_byte(1_u8)
-    header.write_byte(1_u8)
-    header.write_byte(1_u8)
-    header.write_byte((-5_i8).to_u8!)
-    header.write_byte(14_u8)
-    header.write_byte(13_u8)
-    header.write(Bytes[0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1])
-    header.write("src\0\0".to_slice)
-    header.write("main.rs\0".to_slice)
-    Awsm::LEB128.write_u32(header, 1_u32)
-    Awsm::LEB128.write_u32(header, 0_u32)
-    Awsm::LEB128.write_u32(header, 0_u32)
-    header.write_byte(0_u8)
-
-    unit = IO::Memory.new
-    IO::ByteFormat::LittleEndian.encode(4_u16, unit)
-    IO::ByteFormat::LittleEndian.encode(header.to_slice.size.to_u32, unit)
-    unit.write(header.to_slice)
-    unit.write(prog.to_slice)
-
-    sec = IO::Memory.new
-    IO::ByteFormat::LittleEndian.encode(unit.to_slice.size.to_u32, sec)
-    sec.write(unit.to_slice)
-
+  it "ignores a malformed name section" do
     mod = Awsm::AST::Module.new
-    mod.exports << Awsm::AST::Export.new("my_func", Awsm::Types::ExternalKind::Function, 0_u32)
-    mod.custom_sections << Awsm::AST::CustomSection.new(".debug_line", sec.to_slice)
+    mod.exports << export("f", 0)
+    mod.custom_sections << Awsm::AST::CustomSection.new("name", Bytes[1, 50, 1])
+    Awsm::Debug::Symbolizer.new(mod).function_name(0).should eq("f")
+  end
 
-    sym = Awsm::Debug::Symbolizer.from_module(mod)
-    frame = sym.symbolize(0_u32, 0x24_u64)
-    frame.to_s.should eq("  at my_func (src/main.rs:42:5)")
+  # Built from conformance/programs/shapes.cc, with the locations that `wasm-tools addr2line` gives.
+  {"dwarf4.wasm", "dwarf5.wasm"}.each do |name|
+    it "finds source lines and inlined functions in #{name}" do
+      symbolizer = Awsm::Debug::Symbolizer.new(fixture(name))
+      # The division, called from a function that inlined the check with the trap.
+      symbolizer.backtrace([{0_u32, 0x4d_u64}, {1_u32, 0x1cf_u64}]).should eq(<<-TEXT)
+        at math::divide(int, int) (/src/shapes.cc:9:63)
+        at run (/src/shapes.cc:21:29)
+        TEXT
+      frames = symbolizer.frames(1, 0x19b)
+      frames.map(&.to_s).should eq(["at _ZN4mathL5clampEi (/src/shapes.cc:12:16)", "at run (/src/shapes.cc:19:42)"])
+      frames.map(&.function_index).should eq([1, 1])
+      frames[0].location.should eq(Awsm::Debug::SourceLocation.new("_ZN4mathL5clampEi", "/src/shapes.cc", 12, 16))
+    end
+  end
+
+  it "has no source lines without the start of the code section, or outside of it" do
+    mod = Awsm::Binary::Parser.parse(fixture("dwarf4.wasm"))
+    Awsm::Debug::Symbolizer.new(mod).frames(0, 0x4d).map(&.location).should eq([nil])
+    symbolizer = Awsm::Debug::Symbolizer.new(fixture("dwarf4.wasm"))
+    {0_u64, 0x46_u64, 0xffff_ffff_u64, UInt64::MAX}.each { |offset| symbolizer.frames(0, offset).map(&.location).should eq([nil]) }
+  end
+
+  it "rejects bytes that are not a module" do
+    expect_raises(Awsm::Error::ParseError) { Awsm::Debug::Symbolizer.new("not a module".to_slice) }
   end
 end
