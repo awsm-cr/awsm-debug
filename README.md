@@ -1,5 +1,8 @@
 # awsm-debug
 
+> [!WARNING]
+> **Experimental.** It works standalone, but is **not** yet connected to runtime traps.
+
 [![CI](https://github.com/awsm-cr/awsm-debug/actions/workflows/ci.yml/badge.svg)](https://github.com/awsm-cr/awsm-debug/actions/workflows/ci.yml)
 
 Pure-Crystal WebAssembly debugging, symbolization, DWARF inspection, and profiling utilities for the [`awsm`](https://github.com/awsm-cr) toolkit.
