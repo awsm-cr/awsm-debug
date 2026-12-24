@@ -90,7 +90,7 @@ module Awsm::Debug
         id = reader.read_byte
         size = reader.read_u32
         return reader.position.to_u64 if id == 10
-        reader.read_slice(size)
+        reader.read_slice(size.to_i32)
       end
     end
   end

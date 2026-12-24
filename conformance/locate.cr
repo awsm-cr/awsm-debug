@@ -11,11 +11,11 @@ def function_ends(wasm : Bytes) : Array(UInt64)
   reader = Awsm::Binary::Reader.new(wasm)
   reader.read_slice(8)
   until reader.read_byte == 10
-    reader.read_slice(reader.read_u32)
+    reader.read_slice(reader.read_u32.to_i32)
   end
   reader.read_u32
   Array.new(reader.read_u32.to_i32) do
-    reader.read_slice(reader.read_u32)
+    reader.read_slice(reader.read_u32.to_i32)
     reader.position.to_u64
   end
 end
