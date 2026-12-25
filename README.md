@@ -84,6 +84,8 @@ puts profiler.format_report(symbolizer)
 File.write("profile.speedscope.json", profiler.to_speedscope_json(symbolizer))
 ```
 
+Names of functions come from the module and can contain anything. The table escapes control characters in them and shortens long ones.
+
 ## Development & Testing
 
 ```bash
