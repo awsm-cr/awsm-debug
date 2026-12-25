@@ -12,4 +12,10 @@ dependencies:
   awsm-wasm:
     github: awsm-cr/awsm-wasm
 
+development_dependencies:
+  awsm-runtime:
+    github: awsm-cr/awsm-runtime
+  awsm-wat:
+    github: awsm-cr/awsm-wat
+
 license: MIT

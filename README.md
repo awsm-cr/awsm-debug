@@ -1,8 +1,5 @@
 # awsm-debug
 
-> [!WARNING]
-> **Experimental.** It works standalone, but is **not** yet connected to runtime traps.
-
 [![CI](https://github.com/awsm-cr/awsm-debug/actions/workflows/ci.yml/badge.svg)](https://github.com/awsm-cr/awsm-debug/actions/workflows/ci.yml)
 
 Pure-Crystal WebAssembly debugging, symbolization, DWARF inspection, and profiling utilities for the [`awsm`](https://github.com/awsm-cr) toolkit.
@@ -56,6 +53,19 @@ symbolizer = Awsm::Debug::Symbolizer.new(wasm)
 puts symbolizer.backtrace([{0_u32, 0x4d_u64}, {1_u32, 0x1cf_u64}])
 # at math::divide(int, int) (/src/shapes.cc:9:63)
 # at run (/src/shapes.cc:21:29)
+```
+
+With [`awsm-runtime`](https://github.com/awsm-cr/awsm-runtime), it shows where a trap happened:
+
+```crystal
+begin
+  instance.call("run", [Awsm::Value.i32(3)])
+rescue trap : Awsm::Error::Trap
+  puts trap.message # => integer divide by zero
+  puts symbolizer.backtrace(trap)
+  # at math::divide(int, int) (/src/shapes.cc:9:63)
+  # at run (/src/shapes.cc:21:29)
+end
 ```
 
 ### Profiling Functions
