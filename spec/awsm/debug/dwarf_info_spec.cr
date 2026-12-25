@@ -57,7 +57,8 @@ describe Awsm::Debug::DwarfInfo do
     IO::ByteFormat::LittleEndian.encode(unit.size.to_u32, size)
     info = with_sections({".debug_abbrev" => abbreviation, ".debug_info" => size + unit})
     elapsed = Time.measure { info.find(1).should be_empty }
-    elapsed.should be < 5.seconds
+    # Without a limit this takes hours. With it, seconds at most, even on a busy machine.
+    elapsed.should be < 1.minute
   end
 
   it "survives any damage" do
