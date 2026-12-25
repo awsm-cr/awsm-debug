@@ -1,3 +1,4 @@
+# :nodoc:
 module Awsm::Debug::Dwarf
   # Raised inside of this module for data that cannot be understood. Never
   # leaves it: bad debug information is treated like none.

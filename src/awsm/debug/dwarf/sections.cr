@@ -1,3 +1,4 @@
+# :nodoc:
 module Awsm::Debug::Dwarf
   # The DWARF sections of a module. Missing ones are empty.
   class Sections

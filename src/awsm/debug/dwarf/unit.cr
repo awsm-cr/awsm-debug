@@ -1,3 +1,4 @@
+# :nodoc:
 module Awsm::Debug::Dwarf
   # Kinds of entries that matter here.
   module Tag

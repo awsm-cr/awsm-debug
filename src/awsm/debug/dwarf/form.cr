@@ -1,3 +1,4 @@
+# :nodoc:
 module Awsm::Debug::Dwarf
   # Encodings of attribute values.
   enum Form : UInt16

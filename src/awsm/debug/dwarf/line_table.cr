@@ -1,3 +1,4 @@
+# :nodoc:
 module Awsm::Debug::Dwarf
   # One unit of `.debug_line`: which source line each instruction comes from.
   class LineTable
