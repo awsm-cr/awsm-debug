@@ -96,12 +96,11 @@ crystal tool format --check
 crystal docs
 ```
 
-`conformance/compare.py` compares source locations all over real programs with those of `wasm-tools addr2line` and `llvm-symbolizer` (23 or newer):
+`conformance/run.cr` compiles the programs beside it, and compares source locations all over them with those of `wasm-tools addr2line` and `llvm-symbolizer` (23 or newer). It needs rustc with the `wasm32-wasip1` target, clang and `wasm-ld`:
 
 ```bash
-sh conformance/build.sh programs
 crystal build --release conformance/locate.cr -o locate
-python3 conformance/compare.py ./locate programs/*.wasm
+crystal run conformance/run.cr -- ./locate
 ```
 
 ## License

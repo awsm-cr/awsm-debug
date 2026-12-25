@@ -89,8 +89,8 @@ jobs:
 
       - name: Build
         run: |
-          sh conformance/build.sh programs
           crystal build --release conformance/locate.cr -o locate
+          crystal build conformance/run.cr -o compare
 
       - name: Compare
-        run: python3 conformance/compare.py ./locate programs/*.wasm
+        run: ./compare ./locate

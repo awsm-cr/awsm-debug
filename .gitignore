@@ -7,4 +7,4 @@ shard.lock
 spec/fixtures/
 shard.override.yml
 /locate
-/programs/
+/conformance/.work/
