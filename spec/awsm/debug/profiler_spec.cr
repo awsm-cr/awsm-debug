@@ -77,6 +77,17 @@ describe Awsm::Debug::Profiler do
     profiler.report.should be_empty
   end
 
+  it "keeps names from forging or bloating a table" do
+    sym = symbolizer({0_u32 => "a\nfunc[7]  1\e[2J\u202E", 1_u32 => "b" * 100_000})
+    profiler = Awsm::Debug::Profiler.new
+    2_u32.times { |index| profiler.record(index, 1.millisecond) }
+    lines = profiler.format_report(sym).lines
+    lines.size.should eq(4)
+    lines[2].should start_with("a\\nfunc[7]  1\\u001B[2J\\u202E ".sub("\\n", "\\u000A"))
+    lines[3].should start_with("#{"b" * 99}…  ")
+    lines.max_of(&.size).should be < 200
+  end
+
   it "exports valid Speedscope JSON" do
     sym = symbolizer({0_u32 => "main", 1_u32 => "work"})
     profiler = Awsm::Debug::Profiler.new

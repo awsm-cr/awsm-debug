@@ -29,6 +29,10 @@ module Awsm::Debug::Dwarf
 
   # Describes the layout of similar entries.
   record Abbreviation, tag : UInt64, children : Bool, attributes : Array({UInt64, Form, Int64}) do
+    # What an abbreviation costs in addition, because it stays in memory. Units can
+    # refer to any part of one table, and each gets a table of its own.
+    private RETAINED = 8
+
     # Reads the table at *offset* of `.debug_abbrev`.
     def self.read_table(sections : Sections, offset : UInt64) : Hash(UInt64, Abbreviation)
       table = {} of UInt64 => Abbreviation
@@ -44,6 +48,7 @@ module Awsm::Debug::Dwarf
           form = Form.from_value?(number) || raise Malformed.new("Unknown form")
           attributes << {attribute, form, form.implicit_const? ? cursor.sleb : 0_i64}
         end
+        sections.budget.spend(RETAINED)
         table[code] = Abbreviation.new(tag, children, attributes)
       end
       table
@@ -61,7 +66,8 @@ module Awsm::Debug::Dwarf
   class Unit
     # Instructions that belong to a function, or to a copy of it inlined into
     # another one. *depth* is higher for functions inside of others.
-    record Scope, low : UInt64, high : UInt64, depth : Int32, entry : Entry do
+    # Entries take much more memory than data, so only the *position* is kept.
+    record Scope, low : UInt64, high : UInt64, depth : Int32, position : Int32 do
       def includes?(address : UInt64) : Bool
         low <= address < high
       end
@@ -74,6 +80,9 @@ module Awsm::Debug::Dwarf
 
     # Longest chain of entries that refer to another for their name.
     private MAX_REFERENCES = 8
+
+    # Most functions around an instruction. Compilers stay far below that.
+    private MAX_SCOPES = 256
 
     @address_size = 4_u8
     @entries : Cursor
@@ -106,7 +115,7 @@ module Awsm::Debug::Dwarf
 
     # Directory the paths in the line table are relative to.
     def directory : String
-      @root[Attribute::CompDir]?.try { |value| string(value) } || ""
+      @root[Attribute::CompDir]?.try { |value| string(value, @sections.budget) } || ""
     end
 
     # Offset of the line table in `.debug_line`.
@@ -119,7 +128,14 @@ module Awsm::Debug::Dwarf
 
     # Functions of the unit that contain *address*, outermost first.
     def find(address : UInt64) : Array(Scope)
-      scopes.select(&.includes?(address)).sort_by!(&.depth).uniq!(&.depth)
+      found = scopes.select(&.includes?(address)).sort_by!(&.depth).uniq!(&.depth)
+      raise Malformed.new("Too many functions within each other") if found.size > MAX_SCOPES
+      found
+    end
+
+    # The entry that a scope comes from.
+    def entry(scope : Scope) : Entry
+      entry_at(scope.position) || raise Malformed.new("Missing entry")
     end
 
     # Name of a function: the unique one for the linker if possible.
@@ -147,7 +163,7 @@ module Awsm::Debug::Dwarf
         end
         if entry.tag.in?(Tag::SUBPROGRAM, Tag::INLINED_SUBROUTINE)
           ranges(entry).each do |low, high|
-            scopes << Scope.new(low, high, depth, entry) if Dwarf.live?(low) && low < high
+            scopes << Scope.new(low, high, depth, entry.offset) if Dwarf.live?(low) && low < high
           end
         end
         depth += 1 if entry.children
@@ -156,13 +172,13 @@ module Awsm::Debug::Dwarf
     end
 
     # Reads the next entry, or `nil` at the end of a list of children.
-    private def read(cursor : Cursor*) : Entry?
+    private def read(cursor : Cursor*, budget : Budget = @sections.budget) : Entry?
       offset = cursor.value.position
-      @sections.budget.spend(1)
+      budget.spend(1)
       code = cursor.value.uleb
       return if code == 0
       abbreviation = @abbreviations[code]? || raise Malformed.new("Unknown abbreviation")
-      @sections.budget.spend(abbreviation.attributes.size)
+      budget.spend(abbreviation.attributes.size)
       attributes = nil
       abbreviation.attributes.each do |number, form, constant|
         value = Value.read(cursor, form, @address_size, constant)
@@ -179,9 +195,13 @@ module Awsm::Debug::Dwarf
     private def follow(reference : Value) : Entry?
       offset = reference.form.ref_addr? ? reference.number : reference.number &+ @offset
       return unless @entries.position <= offset < @entries.position + @entries.size
+      entry_at(offset)
+    end
+
+    private def entry_at(position : Int) : Entry?
       cursor = @entries
-      cursor.take(offset - cursor.position)
-      read(pointerof(cursor))
+      cursor.take(position - cursor.position)
+      read(pointerof(cursor), @sections.lookup)
     end
 
     private def ranges(entry : Entry) : Array({UInt64, UInt64})
@@ -257,14 +277,14 @@ module Awsm::Debug::Dwarf
     end
 
     # Text of an attribute of an entry.
-    private def string(value : Value) : String
+    private def string(value : Value, budget : Budget = @sections.lookup) : String
       case value.form
-      when .string?    then @sections.string(@sections.info, value.number)
-      when .strp?      then @sections.string(@sections.str, value.number)
-      when .line_strp? then @sections.string(@sections.line_str, value.number)
+      when .string?    then @sections.string(@sections.info, value.number, budget)
+      when .strp?      then @sections.string(@sections.str, value.number, budget)
+      when .line_strp? then @sections.string(@sections.line_str, value.number, budget)
       when .strx?, .strx1?, .strx2?, .strx3?, .strx4?
         offset = indexed(@sections.str_offsets, base_of(Attribute::StrOffsetsBase), value.number, @entries.wide? ? 8 : 4)
-        @sections.string(@sections.str, offset)
+        @sections.string(@sections.str, offset, budget)
       else raise Malformed.new("Unsupported form")
       end
     end

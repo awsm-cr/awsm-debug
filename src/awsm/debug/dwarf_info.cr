@@ -42,6 +42,7 @@ module Awsm::Debug
     # instruction, then that of the call of the function that contains it, and
     # so on. Returns none if nothing is known.
     def find(address : UInt64) : Array(SourceLocation)
+      @sections.start_lookup
       unit, scopes = scopes(address)
       sequence = find_sequence(address)
       row = sequence.try(&.find(address))
@@ -50,9 +51,10 @@ module Awsm::Debug
       return row ? [location(nil, table, file, line, column)] : [] of SourceLocation if scopes.empty?
 
       scopes.reverse.map do |scope|
-        name = unit.try { |unit| guard { unit.name(scope.entry) } }
+        entry = unit.try { |unit| guard { unit.entry(scope) } }
+        name = unit.try { |unit| guard { unit.name(entry) } } if entry
         location = location(name, table, file, line, column)
-        file, line, column = call_site(scope.entry)
+        file, line, column = entry ? call_site(entry) : {nil, 0_u32, 0_u32}
         location
       end
     end

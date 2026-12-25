@@ -17,6 +17,30 @@ private def line_unit(tables : Bytes, program : Bytes = Bytes.empty) : Bytes
   Bytes[unit.size, 0, 0, 0] + unit
 end
 
+private def little(number : Int, size : Int32) : Bytes
+  Bytes.new(size) { |i| (number >> (8 * i)).to_u8! }
+end
+
+private def info_unit(entries : Bytes, table : Int = 0) : Bytes
+  unit = Bytes[4, 0] + little(table, 4) + Bytes[4] + entries
+  little(unit.size, 4) + unit
+end
+
+# *depth* functions inlined into each other at the addresses 1 to 1000, all with
+# one name of *size* bytes.
+private def inlined(depth : Int32, size : Int32) : Awsm::Debug::DwarfInfo
+  place = Bytes[0x11, 0x01, 0x12, 0x06, 0, 0] # Attributes: start and length.
+  range = little(1, 4) + little(1000, 4)
+  entries = IO::Memory.new
+  entries.write(Bytes[1] + range)
+  depth.times { entries.write(Bytes[2, 0, 0, 0, 0] + range) }
+  with_sections({
+    ".debug_abbrev" => Bytes[1, 0x11, 1] + place + Bytes[2, 0x1d, 1, 0x03, 0x0e] + place + Bytes[0],
+    ".debug_info"   => info_unit(entries.to_slice),
+    ".debug_str"    => Bytes.new(size, 'a'.ord.to_u8) + Bytes[0],
+  })
+end
+
 describe Awsm::Debug::DwarfInfo do
   it "is empty without debug information" do
     info = with_sections({"name" => Bytes[0]})
@@ -59,6 +83,34 @@ describe Awsm::Debug::DwarfInfo do
     elapsed = Time.measure { info.find(1).should be_empty }
     # Without a limit this takes hours. With it, seconds at most, even on a busy machine.
     elapsed.should be < 1.minute
+  end
+
+  it "bounds how many functions are within each other, and the size of their names" do
+    inlined(100, 10).find(5).map(&.function).should eq(["a" * 10] * 100)
+    inlined(5000, 1).find(5).should be_empty
+    names = inlined(200, 100_000).find(5).map(&.function)
+    names.size.should eq(200)
+    names.compact.sum(&.size).should be <= 1_000_000
+  end
+
+  it "answers any number of questions" do
+    info = inlined(100, 1000)
+    30.times { info.find(5).count(&.function).should eq(100) }
+  end
+
+  it "bounds the memory for tables that overlap" do
+    count = 4000
+    abbreviations, units = IO::Memory.new, IO::Memory.new
+    count.times do |i|
+      abbreviations.write(Bytes[(i & 0x7f) | 0x80, i >> 7, 0x2e, 0, 0, 0])
+      units.write(info_unit(Bytes[0], i * 6))
+    end
+    abbreviations.write_byte(0)
+    info = with_sections({".debug_abbrev" => abbreviations.to_slice, ".debug_info" => units.to_slice})
+    before = GC.stats.total_bytes
+    info.find(1).should be_empty
+    # Without a limit it is more than a gigabyte.
+    (GC.stats.total_bytes - before).should be < 200_000_000
   end
 
   it "survives any damage" do

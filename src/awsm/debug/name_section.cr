@@ -127,7 +127,7 @@ module Awsm::Debug
         subsection_id = reader.read_byte
         subsection_size = reader.read_u32
 
-        if subsection_size > Int32::MAX || reader.position + subsection_size > bytes.size
+        if subsection_size > reader.remaining
           raise Awsm::Error::MalformedSection.new(
             "name",
             "subsection #{subsection_id} size (#{subsection_size}) exceeds remaining bytes"

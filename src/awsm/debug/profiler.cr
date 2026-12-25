@@ -265,7 +265,13 @@ module Awsm::Debug
       stats
     end
 
-    # Formats a human-readable ASCII table summarizing all recorded functions.
+    # Longest name in a table, in characters. All rows are as wide as the longest.
+    private MAX_NAME = 100
+
+    # Formats a human-readable table summarizing all recorded functions.
+    #
+    # Names come from the module: they are shortened if they are very long, and
+    # characters that are not printable are escaped.
     #
     # - *symbolizer*: Optional `Symbolizer` used to resolve function names.
     # - *sort_by*: Sort criterion (defaults to `SortBy::TotalTime`).
@@ -290,7 +296,7 @@ module Awsm::Debug
 
       formatted = rows.map do |r|
         cols = [
-          r.name,
+          printable(r.name),
           r.calls.to_s,
           format_duration(r.total_time),
           format_duration(r.avg_time),
@@ -416,6 +422,13 @@ module Awsm::Debug
       @lock.write do
         @entries[func_index] ||= AtomicEntry.new
       end
+    end
+
+    private def printable(name : String) : String
+      text = String.build do |io|
+        name.each_char.first(MAX_NAME + 1).each { |char| io << (char.printable? ? char : char.unicode_escape) }
+      end
+      text.size > MAX_NAME ? "#{text[0, MAX_NAME - 1]}…" : text
     end
 
     private def format_duration(span : Time::Span) : String

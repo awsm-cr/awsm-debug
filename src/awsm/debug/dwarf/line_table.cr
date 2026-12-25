@@ -120,6 +120,7 @@ module Awsm::Debug::Dwarf
         {unit.value.uleb, Form.from_value?(unit.value.uleb) || raise Malformed.new("Unknown form")}
       end
       unit.value.uleb.times do
+        @sections.budget.spend(formats.size)
         start = unit.value.position
         path = nil
         directory = 0_u64
@@ -146,7 +147,7 @@ module Awsm::Debug::Dwarf
           raise Malformed.new("Special opcode without a line range") if line_range == 0
           operation = opcode - opcode_base
           row = row.copy_with(
-            address: row.address &+ (operation // line_range) &* minimum_length,
+            address: row.address &+ (operation // line_range).to_u64 &* minimum_length,
             line: row.line &+ line_base &+ operation % line_range,
           )
           rows << row
@@ -171,7 +172,7 @@ module Awsm::Debug::Dwarf
         when 5 then row = row.copy_with(column: program.uleb.to_u32!)
         when 8
           raise Malformed.new("Special opcode without a line range") if line_range == 0
-          row = row.copy_with(address: row.address &+ ((255_u8 - opcode_base) // line_range) &* minimum_length)
+          row = row.copy_with(address: row.address &+ ((255_u8 - opcode_base) // line_range).to_u64 &* minimum_length)
         when 9 then row = row.copy_with(address: row.address &+ program.unsigned(2))
         else        operand_counts[opcode - 1].times { program.uleb }
         end

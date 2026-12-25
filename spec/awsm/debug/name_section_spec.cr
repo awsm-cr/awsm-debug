@@ -1,6 +1,12 @@
 require "../../spec_helper"
 
 describe Awsm::Debug::NameSection do
+  it "rejects sizes that do not fit in the section" do
+    {Bytes[0, 0xff, 0xff, 0xff, 0xff, 0x07], Bytes[0, 0xff, 0xff, 0xff, 0xff, 0x0f], Bytes[1, 2, 0]}.each do |data|
+      expect_raises(Awsm::Error::MalformedSection) { Awsm::Debug::NameSection.parse(data) }
+    end
+  end
+
   it "round-trips all subsections" do
     names = Awsm::Debug::NameSection.new(module_name: "calculator")
     names.function_names[0_u32] = "add"
