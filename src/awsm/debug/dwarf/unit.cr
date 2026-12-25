@@ -27,12 +27,12 @@ module Awsm::Debug::Dwarf
     MipsLinkageName = 0x2007
   end
 
+  # What an `Abbreviation` costs in addition, because it stays in memory. Units can
+  # refer to any part of one table, and each gets a table of its own.
+  private RETAINED = 8
+
   # Describes the layout of similar entries.
   record Abbreviation, tag : UInt64, children : Bool, attributes : Array({UInt64, Form, Int64}) do
-    # What an abbreviation costs in addition, because it stays in memory. Units can
-    # refer to any part of one table, and each gets a table of its own.
-    private RETAINED = 8
-
     # Reads the table at *offset* of `.debug_abbrev`.
     def self.read_table(sections : Sections, offset : UInt64) : Hash(UInt64, Abbreviation)
       table = {} of UInt64 => Abbreviation
