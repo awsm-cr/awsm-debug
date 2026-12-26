@@ -19,6 +19,7 @@ Add `awsm-debug` to your `shard.yml`:
 dependencies:
   awsm-debug:
     github: awsm-cr/awsm-debug
+    version: ~> 0.1.0
 ```
 
 Run `shards install`.
